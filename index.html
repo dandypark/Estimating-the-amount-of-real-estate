@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>부동산 실거래가 조회</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Leaflet MarkerCluster -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ── 헤더 ── -->
+  <header class="app-header">
+    <h1>🏠 부동산 실거래가 조회</h1>
+    <p>국토교통부 실거래가 데이터 — 오피스텔·연립다세대 매매·전월세</p>
+  </header>
+
+  <div class="app-body">
+
+    <!-- ── 사이드바 ── -->
+    <aside class="filter-panel">
+
+      <section class="filter-section">
+        <h3>건물 유형</h3>
+        <div class="checkbox-group">
+          <label><input type="checkbox" name="buildingType" value="offi" /> 오피스텔</label>
+          <label><input type="checkbox" name="buildingType" value="rh"   /> 연립다세대</label>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <h3>거래 유형</h3>
+        <div class="checkbox-group">
+          <label><input type="checkbox" name="tradeType" value="trade" /> 매매</label>
+          <label><input type="checkbox" name="tradeType" value="rent"  /> 전월세</label>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <h3>지역 선택</h3>
+        <div class="select-group">
+          <label>시 · 도</label>
+          <select id="sido-select">
+            <option value="">-- 선택 --</option>
+          </select>
+        </div>
+        <div class="select-group">
+          <label>시 · 군 · 구</label>
+          <select id="sigungu-select" disabled>
+            <option value="">-- 선택 --</option>
+          </select>
+        </div>
+        <div class="select-group">
+          <label>읍 · 면 · 동</label>
+          <select id="dong-select" disabled>
+            <option value="">전체</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <h3>건축년도</h3>
+        <div class="range-group">
+          <input type="number" id="build-year-from" placeholder="예) 1990" min="1900" max="2030" />
+          <span>~</span>
+          <input type="number" id="build-year-to"   placeholder="예) 2024" min="1900" max="2030" />
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <h3>전용면적
+          <span class="unit-toggle-inline">
+            <button class="area-unit-btn active" data-unit="m2">㎡</button>
+            <button class="area-unit-btn"        data-unit="py">평</button>
+          </span>
+        </h3>
+        <div class="area-row">
+          <label class="area-label">최소</label>
+          <input type="number" id="area-from" placeholder="예) 30" min="0" step="0.1" class="area-input" />
+        </div>
+        <div class="area-row">
+          <label class="area-label">최대</label>
+          <input type="number" id="area-to"   placeholder="예) 60" min="0" step="0.1" class="area-input" />
+        </div>
+        <div class="area-hint"></div>
+      </section>
+
+      <section class="filter-section">
+        <h3>거래 기간</h3>
+        <div class="period-type-toggle" style="margin-bottom:8px;">
+          <label><input type="radio" name="periodType" value="recent" checked /> 최근</label>
+          <label><input type="radio" name="periodType" value="range"  /> 기간 설정</label>
+        </div>
+        <div id="period-recent">
+          <div class="select-group">
+            <select id="recent-years">
+              <option value="1">1년</option>
+              <option value="2" selected>2년</option>
+              <option value="3">3년</option>
+              <option value="5">5년</option>
+              <option value="10">10년</option>
+            </select>
+          </div>
+        </div>
+        <div id="period-range" style="display:none;">
+          <div class="range-group">
+            <input type="month" id="period-from" />
+            <span>~</span>
+            <input type="month" id="period-to" />
+          </div>
+        </div>
+      </section>
+
+      <section class="filter-section">
+        <h3>지도 위치 정밀도</h3>
+        <div class="select-group">
+          <label>카카오 REST API 키
+            <a href="https://developers.kakao.com/console/app" target="_blank" class="link-small">발급받기 ↗</a>
+          </label>
+          <div class="key-input-row">
+            <input type="password" id="kakao-key-input" placeholder="입력 시 정밀 위치 사용" autocomplete="off" />
+            <button id="kakao-key-save" class="small-btn">저장</button>
+          </div>
+          <div id="kakao-key-status" class="key-status"></div>
+        </div>
+        <div class="geo-info-box">
+          미입력: 동 단위 근사 표시<br/>
+          입력 시: 지번 단위 정밀 표시
+        </div>
+      </section>
+
+      <button id="search-btn" class="search-btn" disabled>🔍 조회하기</button>
+      <div id="search-info" class="search-info"></div>
+
+    </aside>
+
+    <!-- ── 메인 콘텐츠 ── -->
+    <main class="main-content">
+
+      <div class="tab-bar">
+        <button class="tab-btn"        data-tab="map">🗺️ 지도</button>
+        <button class="tab-btn active" data-tab="table">📋 데이터</button>
+      </div>
+
+      <!-- 지도 탭 -->
+      <div id="tab-map" class="tab-content">
+        <div id="map"></div>
+        <div id="map-legend" class="map-legend" style="display:none;">
+          <div class="legend-title">범례</div>
+          <div class="legend-item"><span class="legend-dot offi-trade"></span> 오피스텔 매매</div>
+          <div class="legend-item"><span class="legend-dot offi-rent"></span> 오피스텔 전월세</div>
+          <div class="legend-item"><span class="legend-dot rh-trade"></span> 연립다세대 매매</div>
+          <div class="legend-item"><span class="legend-dot rh-rent"></span> 연립다세대 전월세</div>
+        </div>
+      </div>
+
+      <!-- 데이터 탭 -->
+      <div id="tab-table" class="tab-content active">
+
+        <!-- 결과 내 필터 패널 -->
+        <div id="data-filter-panel" class="data-filter-panel" style="display:none;">
+          <div class="data-filter-header" id="data-filter-toggle">
+            <span class="df-header-title">🔎 결과 내 필터</span>
+            <div class="df-header-actions">
+              <span id="df-active-badge" class="df-active-badge" style="display:none;">필터 적용중</span>
+              <button id="filter-reset-btn" class="df-reset-btn">초기화</button>
+              <span class="df-toggle-icon">▶</span>
+            </div>
+          </div>
+          <div id="data-filter-body" class="data-filter-body" style="display:none;">
+            <div class="df-type-row">
+              <label class="df-label">거래유형</label>
+              <div class="df-checkbox-group">
+                <label><input type="checkbox" id="df-type-trade"  checked /> 매매</label>
+                <label><input type="checkbox" id="df-type-jeonse" checked /> 전세</label>
+                <label><input type="checkbox" id="df-type-wolse"  checked /> 월세</label>
+              </div>
+            </div>
+            <div class="df-grid">
+              <div class="df-item">
+                <label class="df-label">읍면동</label>
+                <select id="df-dong" class="df-select"><option value="">전체</option></select>
+              </div>
+              <div class="df-item">
+                <label class="df-label">거래연도</label>
+                <div class="df-range">
+                  <input type="number" id="df-date-from" placeholder="예) 2024" min="2000" max="2030" step="1" />
+                  <span>~</span>
+                  <input type="number" id="df-date-to" placeholder="예) 2026" min="2000" max="2030" step="1" />
+                </div>
+              </div>
+              <div class="df-item">
+                <label class="df-label">건축년도</label>
+                <div class="df-range">
+                  <input type="number" id="df-year-from" placeholder="예) 1990" />
+                  <span>~</span>
+                  <input type="number" id="df-year-to" placeholder="예) 2024" />
+                </div>
+              </div>
+              <div class="df-item">
+                <label class="df-label">
+                  면적
+                  <span class="df-unit-toggle">
+                    <button class="df-unit-btn active" data-unit="m2">㎡</button>
+                    <button class="df-unit-btn" data-unit="py">평</button>
+                  </span>
+                </label>
+                <div class="df-range">
+                  <input type="number" id="df-area-from" placeholder="최소" step="0.1" min="0" />
+                  <span>~</span>
+                  <input type="number" id="df-area-to" placeholder="최대" step="0.1" min="0" />
+                </div>
+              </div>
+              <div class="df-item">
+                <label class="df-label">보증금 (만원)</label>
+                <div class="df-range">
+                  <input type="number" id="df-deposit-from" placeholder="최소" step="100" min="0" />
+                  <span>~</span>
+                  <input type="number" id="df-deposit-to" placeholder="최대" step="100" min="0" />
+                </div>
+              </div>
+              <div class="df-item">
+                <label class="df-label">월세 (만원)</label>
+                <div class="df-range">
+                  <input type="number" id="df-rent-from" placeholder="최소" step="1" min="0" />
+                  <span>~</span>
+                  <input type="number" id="df-rent-to" placeholder="최대" step="1" min="0" />
+                </div>
+              </div>
+            </div>
+            <div class="df-building-section">
+              <label class="df-label">건물명 필터</label>
+              <div class="df-building-controls">
+                <input type="text" id="df-building-search" placeholder="건물명 검색..." class="df-building-input" />
+                <div class="df-building-mode">
+                  <label><input type="radio" name="df-bmode" value="include" checked /> 선택만 표시</label>
+                  <label><input type="radio" name="df-bmode" value="exclude" /> 선택 제외</label>
+                </div>
+              </div>
+              <div id="df-building-list" class="df-building-list"></div>
+              <div id="df-selected-buildings" class="df-selected-buildings" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-toolbar">
+          <div id="result-count" class="result-count">검색 결과: 0건</div>
+          <div style="display:flex;gap:8px;">
+            <button id="show-selected-btn" class="select-map-btn" disabled>🗺️ 선택 지도표시</button>
+            <button id="export-btn" class="export-btn" disabled>📥 엑셀 다운로드</button>
+          </div>
+        </div>
+
+        <!-- 요약 패널 -->
+        <div id="summary-panel" class="summary-panel" style="display:none;">
+          <div class="summary-cards">
+            <div class="summary-card">
+              <div class="summary-label">㎡당 평균 매매가</div>
+              <div class="summary-value" id="sum-trade-per-m2">-</div>
+              <div class="summary-sub" id="sum-trade-count"></div>
+            </div>
+            <div class="summary-card">
+              <div class="summary-label">㎡당 평균 전세가</div>
+              <div class="summary-value" id="sum-jeonse-per-m2">-</div>
+              <div class="summary-sub" id="sum-jeonse-count"></div>
+            </div>
+            <div class="summary-card">
+              <div class="summary-label">㎡당 환산월세</div>
+              <div class="summary-value" id="sum-wolse-per-m2">-</div>
+              <div class="summary-sub" id="sum-wolse-count"></div>
+            </div>
+          </div>
+          <div class="auction-section">
+            <div class="auction-title">경매 분석</div>
+            <div class="auction-inputs">
+              <div class="auction-input-row">
+                <label>면적</label>
+                <input type="number" id="auction-area" placeholder="예) 45" min="0" step="0.1" />
+                <span>㎡</span>
+              </div>
+              <div class="auction-input-row">
+                <label>보증금</label>
+                <input type="number" id="auction-deposit" placeholder="예) 10000" min="0" step="100" />
+                <span>만원</span>
+              </div>
+            </div>
+            <div class="auction-results">
+              <div class="auction-result-item">
+                <span class="auction-result-label">예상 매매가</span>
+                <span class="auction-result-value" id="auction-trade">-</span>
+              </div>
+              <div class="auction-result-item">
+                <span class="auction-result-label">예상 전세가</span>
+                <span class="auction-result-value" id="auction-jeonse">-</span>
+              </div>
+              <div class="auction-result-item">
+                <span class="auction-result-label">예상 월세환산가</span>
+                <span class="auction-result-value" id="auction-wolse">-</span>
+              </div>
+              <div class="auction-result-item auction-rent-result" id="auction-rent-result-wrap" style="display:none;">
+                <span class="auction-result-label">보증금 차감 월세</span>
+                <span class="auction-result-value" id="auction-rent-by-deposit">-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table id="data-table">
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="select-all-cb" title="전체선택" /></th>
+                <th data-col="buildingType">유형</th>
+                <th data-col="tradeType">거래</th>
+                <th data-col="dong">법정동</th>
+                <th data-col="name">건물명</th>
+                <th data-col="jibun">지번</th>
+                <th data-col="buildYear">건축년도</th>
+                <th data-col="floor">층</th>
+                <th data-col="area">전용면적</th>
+                <th data-col="price">매매금액</th>
+                <th data-col="deposit">보증금</th>
+                <th data-col="rent">월세</th>
+                <th data-col="date">거래일</th>
+              </tr>
+            </thead>
+            <tbody id="table-body">
+              <tr>
+                <td colspan="13" class="table-placeholder">
+                  조건을 설정하고 [조회하기]를 클릭하세요.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="pagination"></div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- ── 로딩 오버레이 ── -->
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-content">
+    <div class="spinner"></div>
+    <div id="loading-msg">데이터를 불러오는 중...</div>
+    <div class="progress-bar"><div id="loading-bar"></div></div>
+    <button id="abort-btn" class="abort-btn">⛔ 조회 중단</button>
+  </div>
+</div>
+
+<!-- ── 외부 라이브러리 ── -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- ── 로컬 스크립트 ── -->
+<script src="js/regions.js"></script>
+<script src="js/api.js"></script>
+<script src="js/geocoder.js"></script>
+<script src="js/map.js"></script>
+<script src="js/table.js"></script>
+<script src="js/excel.js"></script>
+<script src="js/datafilter.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
